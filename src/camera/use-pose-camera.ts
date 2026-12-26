@@ -1,15 +1,19 @@
 import { useState } from "react";
 import type { CameraFacing, PoseFrame } from "../landmarks/pose-frame";
-import type { PoseDelegate, PoseModel } from "../pose-settings";
+import {
+	DEFAULT_SETTINGS,
+	type PoseDelegate,
+	type PoseModel,
+} from "../settings";
 import type {
 	SkeletonJointChoice,
 	SkeletonRendering,
-} from "../skeleton/skeleton-joints";
-import type { PoseFailure } from "./pose-camera-view";
+} from "../skeleton/joint-choices";
+import type { PoseFailure } from "./failure-reasons";
 import {
 	type CameraPermission,
 	requestCameraPermission,
-} from "./request-camera-permission";
+} from "./request-permission";
 
 export interface PoseCameraRequest {
 	isCameraRunning?: boolean;
@@ -27,30 +31,16 @@ export interface PoseCameraRequest {
 	skeletonJoints?: readonly SkeletonJointChoice[];
 }
 
-export interface PoseCamera {
+export interface PoseCamera extends Required<PoseCameraRequest> {
 	permission: "unknown" | CameraPermission;
 	frame: PoseFrame | null;
 	failure: PoseFailure | null;
 	askForCamera: () => Promise<void>;
-	readFrame: (poseFrame: PoseFrame) => void;
-	readFailure: (failure: PoseFailure) => void;
-	isCameraRunning: boolean;
-	cameraFacing: CameraFacing;
-	poseModel: PoseModel;
-	poseModelPath: string | null;
-	poseDelegate: PoseDelegate;
-	maxPoseCount: number;
-	poseFrameRate: number;
-	minPoseDetectionConfidence: number;
-	minPosePresenceConfidence: number;
-	minTrackingConfidence: number;
-	skeletonRendering: SkeletonRendering;
-	skeletonColor: string;
-	skeletonJoints: readonly SkeletonJointChoice[];
+	handlePoseFrame: (poseFrame: PoseFrame) => void;
+	handlePoseFailure: (failure: PoseFailure) => void;
 }
 
-export function usePoseCamera(poseCamera: PoseCameraRequest = {}): PoseCamera {
-	const choices = readPoseCameraChoices(poseCamera);
+export function usePoseCamera(chosen: PoseCameraRequest = {}): PoseCamera {
 	const [permission, setPermission] =
 		useState<PoseCamera["permission"]>("unknown");
 	const [frame, setFrame] = useState<PoseFrame | null>(null);
@@ -68,12 +58,12 @@ export function usePoseCamera(poseCamera: PoseCameraRequest = {}): PoseCamera {
 		}
 	}
 
-	function readFrame(nextFrame: PoseFrame) {
+	function handlePoseFrame(nextFrame: PoseFrame) {
 		setFrame(nextFrame);
 		setFailure(null);
 	}
 
-	function readFailure(nextFailure: PoseFailure) {
+	function handlePoseFailure(nextFailure: PoseFailure) {
 		setFailure(nextFailure);
 	}
 
@@ -82,38 +72,26 @@ export function usePoseCamera(poseCamera: PoseCameraRequest = {}): PoseCamera {
 		frame,
 		failure,
 		askForCamera,
-		readFrame,
-		readFailure,
-		isCameraRunning: choices.isCameraRunning,
-		cameraFacing: choices.cameraFacing,
-		poseModel: choices.poseModel,
-		poseModelPath: choices.poseModelPath,
-		poseDelegate: choices.poseDelegate,
-		maxPoseCount: choices.maxPoseCount,
-		poseFrameRate: choices.poseFrameRate,
-		minPoseDetectionConfidence: choices.minPoseDetectionConfidence,
-		minPosePresenceConfidence: choices.minPosePresenceConfidence,
-		minTrackingConfidence: choices.minTrackingConfidence,
-		skeletonRendering: choices.skeletonRendering,
-		skeletonColor: choices.skeletonColor,
-		skeletonJoints: choices.skeletonJoints,
-	};
-}
-
-function readPoseCameraChoices(poseCamera: PoseCameraRequest) {
-	return {
-		isCameraRunning: poseCamera.isCameraRunning ?? true,
-		cameraFacing: poseCamera.cameraFacing ?? "front",
-		poseModel: poseCamera.poseModel ?? "full",
-		poseModelPath: poseCamera.poseModelPath ?? null,
-		poseDelegate: poseCamera.poseDelegate ?? "gpu",
-		maxPoseCount: poseCamera.maxPoseCount ?? 1,
-		poseFrameRate: poseCamera.poseFrameRate ?? 30,
-		minPoseDetectionConfidence: poseCamera.minPoseDetectionConfidence ?? 0.5,
-		minPosePresenceConfidence: poseCamera.minPosePresenceConfidence ?? 0.5,
-		minTrackingConfidence: poseCamera.minTrackingConfidence ?? 0.5,
-		skeletonRendering: poseCamera.skeletonRendering ?? "shown",
-		skeletonColor: poseCamera.skeletonColor ?? "#38bdf8",
-		skeletonJoints: poseCamera.skeletonJoints ?? [],
+		handlePoseFrame,
+		handlePoseFailure,
+		isCameraRunning: chosen.isCameraRunning ?? DEFAULT_SETTINGS.isCameraRunning,
+		cameraFacing: chosen.cameraFacing ?? DEFAULT_SETTINGS.cameraFacing,
+		poseModel: chosen.poseModel ?? DEFAULT_SETTINGS.poseModel,
+		poseModelPath: chosen.poseModelPath ?? DEFAULT_SETTINGS.poseModelPath,
+		poseDelegate: chosen.poseDelegate ?? DEFAULT_SETTINGS.poseDelegate,
+		maxPoseCount: chosen.maxPoseCount ?? DEFAULT_SETTINGS.maxPoseCount,
+		poseFrameRate: chosen.poseFrameRate ?? DEFAULT_SETTINGS.poseFrameRate,
+		minPoseDetectionConfidence:
+			chosen.minPoseDetectionConfidence ??
+			DEFAULT_SETTINGS.minPoseDetectionConfidence,
+		minPosePresenceConfidence:
+			chosen.minPosePresenceConfidence ??
+			DEFAULT_SETTINGS.minPosePresenceConfidence,
+		minTrackingConfidence:
+			chosen.minTrackingConfidence ?? DEFAULT_SETTINGS.minTrackingConfidence,
+		skeletonRendering:
+			chosen.skeletonRendering ?? DEFAULT_SETTINGS.skeletonRendering,
+		skeletonColor: chosen.skeletonColor ?? DEFAULT_SETTINGS.skeletonColor,
+		skeletonJoints: chosen.skeletonJoints ?? DEFAULT_SETTINGS.skeletonJoints,
 	};
 }

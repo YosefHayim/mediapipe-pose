@@ -1,6 +1,6 @@
 {
 	"name": "@yosefsabag/mediapipe-pose",
-	"version": "0.5.3",
+	"version": "0.6.0",
 	"description": "On-device MediaPipe pose landmarks for Expo, with a camera view, named joints, and a skeleton.",
 	"main": "build/index.js",
 	"types": "build/index.d.ts",

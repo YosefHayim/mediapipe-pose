@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { listSampleTimestamps } from "./video-sample";
+import { listSampleTimestamps } from "./sample-timestamps";
 
 function listSampleTimestampsTests() {
 	test(

@@ -1,12 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { LANDMARK_NAMES, type LandmarkName } from "../landmarks/landmark-names";
-import {
-	type LandmarkPoint,
-	type PoseFrame,
-	readPoseFrame,
-} from "../landmarks/pose-frame";
-import { listPoseBones, type PoseBones } from "./pose-bones";
-import type { SkeletonJointChoice, SkeletonRendering } from "./skeleton-joints";
+import { LANDMARK_NAMES, type LandmarkName } from "../landmarks/names";
+import { parsePoseFrame } from "../landmarks/parse-pose-frame";
+import type { LandmarkPoint, PoseFrame } from "../landmarks/pose-frame";
+import { listPoseBones, type PoseBones } from "./bones";
+import type { SkeletonJointChoice, SkeletonRendering } from "./joint-choices";
 
 const SKELETON_COLOR = "#38bdf8";
 
@@ -131,7 +128,7 @@ function drawPose(
 }
 
 function readArmFrame(wristVisibility: number): PoseFrame {
-	const poseFrame = readPoseFrame({
+	const poseFrame = parsePoseFrame({
 		landmarks: jointsNamed({
 			leftShoulder: joint(0.25, 1),
 			leftElbow: joint(0.5, 1),
@@ -143,7 +140,9 @@ function readArmFrame(wristVisibility: number): PoseFrame {
 	});
 	const isFrameMissing = poseFrame == null;
 
-	if (isFrameMissing) throw new Error("The pose for the skeleton was empty.");
+	if (isFrameMissing) {
+		throw new Error("The pose for the skeleton was empty.");
+	}
 
 	return poseFrame;
 }
