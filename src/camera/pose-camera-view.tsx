@@ -35,6 +35,7 @@ export interface PoseCameraViewProps {
 	isCameraRunning?: boolean;
 	cameraFacing?: CameraFacing;
 	poseModel?: PoseModel;
+	poseModelPath?: string | null;
 	poseDelegate?: PoseDelegate;
 	maxPoseCount?: number;
 	poseFrameRate?: number;
@@ -53,6 +54,7 @@ interface NativePoseCameraProps {
 	isActive: boolean;
 	cameraFacing: CameraFacing;
 	poseModelVariant: PoseModel;
+	poseModelAssetPath: string | null;
 	poseDelegate: PoseDelegate;
 	maxPoses: number;
 	frameLimit: number;
@@ -72,6 +74,7 @@ export function PoseCameraView({
 	isCameraRunning = true,
 	cameraFacing = "front",
 	poseModel = "full",
+	poseModelPath = null,
 	poseDelegate = "gpu",
 	maxPoseCount = 1,
 	poseFrameRate = 30,
@@ -87,6 +90,7 @@ export function PoseCameraView({
 	const checkedFrameRate = readFrameRate(poseFrameRate);
 	const poseSettings = readPoseSettings({
 		poseModel,
+		poseModelPath,
 		poseDelegate,
 		maxPoseCount,
 		minPoseDetectionConfidence,
@@ -167,6 +171,7 @@ export function PoseCameraView({
 				isActive={isCameraRunning}
 				cameraFacing={cameraFacing}
 				poseModelVariant={poseSettings.poseModel}
+				poseModelAssetPath={poseSettings.poseModelPath}
 				poseDelegate={poseSettings.poseDelegate}
 				maxPoses={poseSettings.maxPoseCount}
 				frameLimit={checkedFrameRate}

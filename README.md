@@ -217,7 +217,7 @@ A photo has no frame rate. A bad path throws from `readPosePhoto` and `readPoseV
 
 ### Model and frame rate
 
-`poseModel` is `"lite"`, `"full"`, or `"heavy"`. The default is `"full"`. All three models ship with the package. A local `.task` file can be passed as `poseModelPath` and wins over the bundled model.
+`poseModel` is `"lite"`, `"full"`, or `"heavy"`. The default is `"full"`. All three models ship with the package. A local `.task` file can be passed as `poseModelPath` to the camera, a photo, or a video, and wins over the bundled model.
 
 `poseFrameRate` is how many camera frames per second are sent to the landmarker. It is a whole number from 1 to 60, default 30.
 

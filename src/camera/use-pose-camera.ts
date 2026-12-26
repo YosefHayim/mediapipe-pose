@@ -15,6 +15,7 @@ export interface PoseCameraRequest {
 	isCameraRunning?: boolean;
 	cameraFacing?: CameraFacing;
 	poseModel?: PoseModel;
+	poseModelPath?: string | null;
 	poseDelegate?: PoseDelegate;
 	maxPoseCount?: number;
 	poseFrameRate?: number;
@@ -36,6 +37,7 @@ export interface PoseCamera {
 	isCameraRunning: boolean;
 	cameraFacing: CameraFacing;
 	poseModel: PoseModel;
+	poseModelPath: string | null;
 	poseDelegate: PoseDelegate;
 	maxPoseCount: number;
 	poseFrameRate: number;
@@ -85,6 +87,7 @@ export function usePoseCamera(poseCamera: PoseCameraRequest = {}): PoseCamera {
 		isCameraRunning: choices.isCameraRunning,
 		cameraFacing: choices.cameraFacing,
 		poseModel: choices.poseModel,
+		poseModelPath: choices.poseModelPath,
 		poseDelegate: choices.poseDelegate,
 		maxPoseCount: choices.maxPoseCount,
 		poseFrameRate: choices.poseFrameRate,
@@ -102,6 +105,7 @@ function readPoseCameraChoices(poseCamera: PoseCameraRequest) {
 		isCameraRunning: poseCamera.isCameraRunning ?? true,
 		cameraFacing: poseCamera.cameraFacing ?? "front",
 		poseModel: poseCamera.poseModel ?? "full",
+		poseModelPath: poseCamera.poseModelPath ?? null,
 		poseDelegate: poseCamera.poseDelegate ?? "gpu",
 		maxPoseCount: poseCamera.maxPoseCount ?? 1,
 		poseFrameRate: poseCamera.poseFrameRate ?? 30,

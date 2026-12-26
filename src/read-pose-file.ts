@@ -78,10 +78,11 @@ export async function readPoseVideo(
 		throw new Error(`Could not read a pose from ${video.path}.`);
 	}
 
-	const timestamps = listSampleTimestamps(session.durationMs, checkedRate);
 	const poseFrames: PoseFrame[] = [];
 
 	try {
+		const timestamps = listSampleTimestamps(session.durationMs, checkedRate);
+
 		for (const timestampMs of timestamps) {
 			const nativeStep = await poseModule.readPoseVideoFrame(
 				session.id,
