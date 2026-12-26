@@ -31,12 +31,15 @@ internal object PoseLandmarkPayload {
                 mapOf("landmarks" to landmarks, "worldLandmarks" to worldLandmarks)
             }
         val first = poses.firstOrNull()
-        if (first == null)
+
+        if (first == null) {
             return mapOf(
                 "landmarks" to emptyList<Any>(),
                 "worldLandmarks" to emptyList<Any>(),
                 "poses" to poses,
             )
+        }
+
         return mapOf(
             "landmarks" to first.getValue("landmarks"),
             "worldLandmarks" to first.getValue("worldLandmarks"),

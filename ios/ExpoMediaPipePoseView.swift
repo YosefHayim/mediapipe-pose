@@ -130,7 +130,9 @@ final class ExpoMediaPipePoseView: ExpoView, AVCaptureVideoDataOutputSampleBuffe
       return
     }
     do {
-      detector = try openDetector(requested)
+      // Sequential video inference on the capture worker keeps timestamps and metadata paired.
+      // AVCaptureVideoDataOutput drops frames while this worker is busy.
+      detector = try PoseDetector.open(requested, mode: .video)
     } catch {
       emitFailure("modelLoad", token: token)
       return
@@ -153,22 +155,6 @@ final class ExpoMediaPipePoseView: ExpoView, AVCaptureVideoDataOutputSampleBuffe
     }
   }
 
-  private func openDetector(_ requested: PoseCameraOptions) throws -> PoseLandmarker {
-    let configuration = PoseLandmarkerOptions()
-    configuration.baseOptions.modelAssetPath = try PoseModel.path(
-      variant: requested.modelVariant, localPath: requested.modelPath)
-    configuration.baseOptions.delegate = try PoseModel.pickDelegate(requested.poseDelegate)
-    // Sequential video inference on the capture worker keeps timestamps and metadata paired.
-    // AVCaptureVideoDataOutput drops frames while this worker is busy.
-    configuration.runningMode = .video
-    configuration.numPoses = requested.maxPoses
-    configuration.shouldOutputSegmentationMasks = false
-    configuration.minPoseDetectionConfidence = Float(requested.minPoseDetectionConfidence)
-    configuration.minPosePresenceConfidence = Float(requested.minPosePresenceConfidence)
-    configuration.minTrackingConfidence = Float(requested.minTrackingConfidence)
-    return try PoseLandmarker(options: configuration)
-  }
-
   private func configureCamera(_ requested: PoseCameraOptions) throws {
     guard let camera = PoseCameraCapabilities.camera(facing: requested.facing) else {
       throw CameraFailure.unavailableCamera
@@ -178,6 +164,7 @@ final class ExpoMediaPipePoseView: ExpoView, AVCaptureVideoDataOutputSampleBuffe
     output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
     output.alwaysDiscardsLateVideoFrames = true
     output.setSampleBufferDelegate(self, queue: worker)
+
     session.beginConfiguration()
     defer { session.commitConfiguration() }
     session.sessionPreset = .hd1280x720
@@ -187,14 +174,18 @@ final class ExpoMediaPipePoseView: ExpoView, AVCaptureVideoDataOutputSampleBuffe
     session.addInput(input)
     session.addOutput(output)
     videoOutput = output
+
+    try setFrameRate(of: camera, fps: requested.previewFps)
+  }
+
+  private func setFrameRate(of camera: AVCaptureDevice, fps: Int) throws {
     try camera.lockForConfiguration()
     defer { camera.unlockForConfiguration() }
-    guard let format = PoseCameraCapabilities.format(camera: camera, fps: requested.previewFps)
-    else {
+    guard let format = PoseCameraCapabilities.format(camera: camera, fps: fps) else {
       throw CameraFailure.unavailableCamera
     }
     camera.activeFormat = format
-    let interval = CMTime(value: 1, timescale: Int32(requested.previewFps))
+    let interval = CMTime(value: 1, timescale: Int32(fps))
     camera.activeVideoMinFrameDuration = interval
     camera.activeVideoMaxFrameDuration = interval
   }
@@ -222,20 +213,23 @@ final class ExpoMediaPipePoseView: ExpoView, AVCaptureVideoDataOutputSampleBuffe
     let nowMs = CACurrentMediaTime() * 1000
     let processing = appliedProcessingOptions
     guard frameTiming.shouldInfer(at: nowMs, fps: processing.frameLimit) else { return }
+
     let timestamp = Int(nowMs)
     guard timestamp > lastTimestamp else { return }
     lastTimestamp = timestamp
-    let receivedAt = Date().timeIntervalSince1970 * 1000
+
+    let cameraDetails: [String: Any] = [
+      "width": CVPixelBufferGetWidth(pixels), "height": CVPixelBufferGetHeight(pixels),
+      "cameraFacing": requested.facing, "receivedAtMs": Date().timeIntervalSince1970 * 1000,
+    ]
+
     do {
       let frame = try MPImage(sampleBuffer: sampleBuffer, orientation: .up)
       let inference = try detector.detect(videoFrame: frame, timestampInMilliseconds: timestamp)
       guard frameTiming.shouldDeliver(at: nowMs, fps: processing.callbackFps) else { return }
-      let metadata: [String: Any] = [
-        "width": CVPixelBufferGetWidth(pixels), "height": CVPixelBufferGetHeight(pixels),
-        "cameraFacing": requested.facing, "receivedAtMs": receivedAt,
-      ]
+
       var event = try PoseLandmarkPayload.make(inference)
-      event["additionalData"] = metadata
+      event["additionalData"] = cameraDetails
       emit(onLandmark, event, token: token)
     } catch {
       captureOptions = nil

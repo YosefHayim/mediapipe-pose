@@ -7,15 +7,12 @@ import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.os.SystemClock
 import android.util.Range
-import android.util.Size
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraState
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
-import androidx.camera.core.resolutionselector.ResolutionSelector
-import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
@@ -24,7 +21,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Observer
 import com.google.mediapipe.framework.image.BitmapImageBuilder
-import com.google.mediapipe.framework.image.MPImage
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
 import expo.modules.kotlin.AppContext
@@ -32,6 +28,17 @@ import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+
+/** One run of the camera. Its token is stale once the view's generation moves on. */
+private class PoseCapture(
+    val owner: LifecycleOwner,
+    val options: PoseCameraOptions,
+    val token: Int,
+) {
+    val frameTiming = PoseFrameTiming()
+    var lastTimestamp = -1L
+    var hasFailed = false
+}
 
 class ExpoMediaPipePoseView(context: Context, appContext: AppContext) :
     ExpoView(context, appContext), LifecycleEventObserver {
@@ -68,10 +75,12 @@ class ExpoMediaPipePoseView(context: Context, appContext: AppContext) :
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         val activity = appContext.currentActivity
+
         if (activity !is LifecycleOwner) {
             onInferenceError(mapOf("code" to "nativeViewInitialization"))
             return
         }
+
         lifecycleOwner = activity
         activity.lifecycle.addObserver(this)
         applyChanges()
@@ -102,7 +111,10 @@ class ExpoMediaPipePoseView(context: Context, appContext: AppContext) :
     }
 
     fun destroy() {
-        if (destroyed) return
+        if (destroyed) {
+            return
+        }
+
         lifecycleOwner?.lifecycle?.removeObserver(this)
         lifecycleOwner = null
         stopCapture()
@@ -111,15 +123,20 @@ class ExpoMediaPipePoseView(context: Context, appContext: AppContext) :
     }
 
     fun applyChanges() {
-        val shouldStop = !isActive && requestedOptions != null
-        if (shouldStop) stopCapture()
-        if (!isActive) return
+        if (!isActive && requestedOptions != null) {
+            stopCapture()
+        }
+
+        if (!isActive) {
+            return
+        }
+
         val owner = lifecycleOwner ?: return
-        val hasLayout = width > 0 && height > 0
-        val viewIsVisible = isAttachedToWindow && hasLayout
-        val lifecycleIsStarted = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-        if (destroyed || !viewIsVisible) return
-        if (!lifecycleIsStarted) return
+
+        if (destroyed || !isOnScreen(owner)) {
+            return
+        }
+
         if (!processingOptions.isValid()) {
             // Terminal errors require an isActive toggle or remount, including invalid processing
             // props.
@@ -127,30 +144,48 @@ class ExpoMediaPipePoseView(context: Context, appContext: AppContext) :
             emitFailure("cameraConfiguration", generation.get())
             return
         }
+
         appliedProcessingOptions = processingOptions
-        if (requestedOptions == options) return
+
+        if (requestedOptions == options) {
+            return
+        }
+
         stopCapture()
-        val requested = options
-        val token = generation.get()
-        requestedOptions = requested
-        if (
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) !=
-                PackageManager.PERMISSION_GRANTED
-        ) {
-            emitFailure("cameraPermission", token)
+        startCapture(PoseCapture(owner, options, generation.get()))
+    }
+
+    private fun isOnScreen(owner: LifecycleOwner): Boolean {
+        val hasLayout = width > 0 && height > 0
+        val isStarted = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
+        return isAttachedToWindow && hasLayout && isStarted
+    }
+
+    private fun startCapture(capture: PoseCapture) {
+        requestedOptions = capture.options
+        val permission = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA)
+
+        if (permission != PackageManager.PERMISSION_GRANTED) {
+            emitFailure("cameraPermission", capture.token)
             return
         }
-        if (!requested.isValid()) {
-            emitFailure("cameraConfiguration", token)
+
+        if (!capture.options.isValid()) {
+            emitFailure("cameraConfiguration", capture.token)
             return
         }
+
         worker.execute {
-            if (generation.get() != token) return@execute
+            if (isStale(capture)) {
+                return@execute
+            }
+
             try {
-                detector = openDetector(requested)
-                mainExecutor.execute { bindCamera(owner, requested, token) }
+                detector = PoseDetector.open(context, capture.options, RunningMode.VIDEO)
+                mainExecutor.execute { openCamera(capture) }
             } catch (_: Exception) {
-                emitFailure("modelLoad", token)
+                emitFailure("modelLoad", capture.token)
             }
         }
     }
@@ -166,154 +201,146 @@ class ExpoMediaPipePoseView(context: Context, appContext: AppContext) :
         analysis?.let { provider?.unbind(it) }
         preview = null
         analysis = null
-        if (!destroyed)
+
+        if (!destroyed) {
             worker.execute {
                 detector?.close()
                 detector = null
             }
+        }
     }
 
-    private fun openDetector(requested: PoseCameraOptions): PoseLandmarker {
-        return PoseLandmarker.createFromOptions(
-            context,
-            PoseLandmarker.PoseLandmarkerOptions.builder()
-                .setBaseOptions(
-                    PoseModel.options(
-                        requested.modelVariant,
-                        requested.modelPath,
-                        requested.poseDelegate,
-                    )
-                )
-                .setRunningMode(RunningMode.VIDEO)
-                .setNumPoses(requested.maxPoses)
-                .setOutputSegmentationMasks(false)
-                .setMinPoseDetectionConfidence(requested.minPoseDetectionConfidence.toFloat())
-                .setMinPosePresenceConfidence(requested.minPosePresenceConfidence.toFloat())
-                .setMinTrackingConfidence(requested.minTrackingConfidence.toFloat())
-                .build(),
-        )
-    }
+    private fun isStale(capture: PoseCapture): Boolean = generation.get() != capture.token
 
-    private fun bindCamera(owner: LifecycleOwner, requested: PoseCameraOptions, token: Int) {
-        if (generation.get() != token) return
-        val cameraProvider = ProcessCameraProvider.getInstance(context)
-        cameraProvider.addListener(
+    private fun openCamera(capture: PoseCapture) {
+        if (isStale(capture)) {
+            return
+        }
+
+        val pendingProvider = ProcessCameraProvider.getInstance(context)
+        pendingProvider.addListener(
             providerReady@{
-                if (generation.get() != token) return@providerReady
+                if (isStale(capture)) {
+                    return@providerReady
+                }
+
                 try {
-                    val activeProvider = cameraProvider.get()
+                    val activeProvider = pendingProvider.get()
                     provider = activeProvider
-                    val selector = PoseCameraCapabilities.selector(requested.facing)
-                    val cameraInfo = activeProvider.getCameraInfo(selector)
-                    val targetFrameRate = Range(requested.previewFps, requested.previewFps)
-                    require(cameraInfo.supportedFrameRateRanges.contains(targetFrameRate))
-                    val frameSizeSelector =
-                        ResolutionSelector.Builder()
-                            .setResolutionStrategy(
-                                ResolutionStrategy(
-                                    Size(1280, 720),
-                                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
-                                ),
-                            )
-                            .build()
-                    val cameraPreview =
-                        Preview.Builder()
-                            .setTargetFrameRate(targetFrameRate)
-                            .setResolutionSelector(frameSizeSelector)
-                            .setTargetRotation(requested.rotation)
-                            .build()
-                    val cameraAnalysis =
-                        ImageAnalysis.Builder()
-                            .setResolutionSelector(frameSizeSelector)
-                            .setTargetRotation(requested.rotation)
-                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
-                            .build()
-                    preview = cameraPreview
-                    analysis = cameraAnalysis
-                    cameraPreview.setSurfaceProvider(previewView.surfaceProvider)
-                    val viewport = requireNotNull(previewView.viewPort)
-                    val useCases =
-                        UseCaseGroup.Builder()
-                            .setViewPort(viewport)
-                            .addUseCase(cameraPreview)
-                            .addUseCase(cameraAnalysis)
-                            .build()
-                    val camera = activeProvider.bindToLifecycle(owner, selector, useCases)
-                    attachAnalyzer(cameraAnalysis, requested, token)
-                    val observer =
-                        Observer<CameraState> { state ->
-                            if (state.error != null) emitFailure("cameraRuntime", token)
-                        }
-                    observedCamera = camera.cameraInfo
-                    cameraObserver = observer
-                    camera.cameraInfo.cameraState.observe(owner, observer)
+                    bindCamera(activeProvider, capture)
                 } catch (_: Exception) {
-                    emitFailure("cameraConfiguration", token)
+                    emitFailure("cameraConfiguration", capture.token)
                 }
             },
             mainExecutor,
         )
     }
 
-    private fun attachAnalyzer(
-        cameraAnalysis: ImageAnalysis,
-        requested: PoseCameraOptions,
-        token: Int,
-    ) {
-        var lastTimestamp = -1L
-        var failed = false
-        val frameTiming = PoseFrameTiming()
+    private fun bindCamera(activeProvider: ProcessCameraProvider, capture: PoseCapture) {
+        val selector = PoseCameraCapabilities.selector(capture.options.facing)
+        val supportedFrameRates = activeProvider.getCameraInfo(selector).supportedFrameRateRanges
+        val previewFps = capture.options.previewFps
+        require(supportedFrameRates.contains(Range(previewFps, previewFps)))
+
+        val cameraPreview = PoseCameraUseCases.createPreview(capture.options)
+        val cameraAnalysis = PoseCameraUseCases.createAnalysis(capture.options)
+        preview = cameraPreview
+        analysis = cameraAnalysis
+        cameraPreview.setSurfaceProvider(previewView.surfaceProvider)
+
+        val useCases =
+            UseCaseGroup.Builder()
+                .setViewPort(requireNotNull(previewView.viewPort))
+                .addUseCase(cameraPreview)
+                .addUseCase(cameraAnalysis)
+                .build()
+        val camera = activeProvider.bindToLifecycle(capture.owner, selector, useCases)
+
+        attachAnalyzer(cameraAnalysis, capture)
+        watchForCameraErrors(camera.cameraInfo, capture)
+    }
+
+    private fun watchForCameraErrors(camera: CameraInfo, capture: PoseCapture) {
+        val observer =
+            Observer<CameraState> { state ->
+                if (state.error != null) {
+                    emitFailure("cameraRuntime", capture.token)
+                }
+            }
+        observedCamera = camera
+        cameraObserver = observer
+        camera.cameraState.observe(capture.owner, observer)
+    }
+
+    private fun attachAnalyzer(cameraAnalysis: ImageAnalysis, capture: PoseCapture) {
         cameraAnalysis.setAnalyzer(worker) { cameraImage ->
-            var rotatedPixels: Bitmap? = null
-            var inputImage: MPImage? = null
             try {
-                if (generation.get() != token) return@setAnalyzer
-                if (failed) return@setAnalyzer
-                val nowMs = SystemClock.elapsedRealtimeNanos() / 1_000_000.0
-                val processing = appliedProcessingOptions
-                if (!frameTiming.shouldInfer(nowMs, processing.frameLimit)) return@setAnalyzer
-                val timestamp = nowMs.toLong()
-                if (timestamp <= lastTimestamp) return@setAnalyzer
-                lastTimestamp = timestamp
-                val activeDetector = detector ?: return@setAnalyzer
-                val receivedAt = System.currentTimeMillis()
-                val pixels = uprightPixels(cameraImage, requested.facing == "front")
-                rotatedPixels = pixels
-                val image = BitmapImageBuilder(pixels).build()
-                inputImage = image
-                val inference = activeDetector.detectForVideo(image, timestamp)
-                if (!frameTiming.shouldDeliver(nowMs, processing.callbackFps)) return@setAnalyzer
-                val metadata =
-                    mapOf(
-                        "width" to pixels.width,
-                        "height" to pixels.height,
-                        "cameraFacing" to requested.facing,
-                        "receivedAtMs" to receivedAt,
-                    )
-                val landmarkPayload = PoseLandmarkPayload.make(inference)
-                val frame = landmarkPayload + mapOf("additionalData" to metadata)
-                emit(token) { onLandmark(frame) }
+                if (!isStale(capture) && !capture.hasFailed) {
+                    analyzeFrame(cameraImage, capture)
+                }
             } catch (_: Exception) {
-                failed = true
-                emitFailure("inferenceRuntime", token)
+                capture.hasFailed = true
+                emitFailure("inferenceRuntime", capture.token)
             } finally {
-                // MPImage owns its Bitmap and recycles it on close.
-                inputImage?.close()
-                recyclePixels(rotatedPixels)
                 cameraImage.close()
             }
         }
     }
 
+    private fun analyzeFrame(cameraImage: ImageProxy, capture: PoseCapture) {
+        val nowMs = SystemClock.elapsedRealtimeNanos() / 1_000_000.0
+        val processing = appliedProcessingOptions
+
+        if (!capture.frameTiming.shouldInfer(nowMs, processing.frameLimit)) {
+            return
+        }
+
+        val timestamp = nowMs.toLong()
+
+        if (timestamp <= capture.lastTimestamp) {
+            return
+        }
+
+        capture.lastTimestamp = timestamp
+        val activeDetector = detector ?: return
+        val receivedAtMs = System.currentTimeMillis()
+        val pixels = uprightPixels(cameraImage, capture.options.facing == "front")
+
+        try {
+            BitmapImageBuilder(pixels).build().use { image ->
+                val inference = activeDetector.detectForVideo(image, timestamp)
+
+                if (!capture.frameTiming.shouldDeliver(nowMs, processing.callbackFps)) {
+                    return
+                }
+
+                val cameraDetails =
+                    mapOf(
+                        "width" to pixels.width,
+                        "height" to pixels.height,
+                        "cameraFacing" to capture.options.facing,
+                        "receivedAtMs" to receivedAtMs,
+                    )
+                val landmarks = PoseLandmarkPayload.make(inference)
+                val frame = landmarks + mapOf("additionalData" to cameraDetails)
+                emit(capture.token) { onLandmark(frame) }
+            }
+        } finally {
+            recyclePixels(pixels)
+        }
+    }
+
     private fun uprightPixels(cameraImage: ImageProxy, mirrored: Boolean): Bitmap {
         val pixels = cameraImage.toBitmap()
+
         try {
-            val transform =
-                Matrix().apply {
-                    postRotate(cameraImage.imageInfo.rotationDegrees.toFloat())
-                    if (mirrored) postScale(-1f, 1f)
-                }
+            val transform = Matrix()
+            transform.postRotate(cameraImage.imageInfo.rotationDegrees.toFloat())
+
+            if (mirrored) {
+                transform.postScale(-1f, 1f)
+            }
+
             val crop = cameraImage.cropRect
             val upright =
                 Bitmap.createBitmap(
@@ -325,7 +352,11 @@ class ExpoMediaPipePoseView(context: Context, appContext: AppContext) :
                     transform,
                     true,
                 )
-            if (upright !== pixels) pixels.recycle()
+
+            if (upright !== pixels) {
+                pixels.recycle()
+            }
+
             return upright
         } catch (error: Exception) {
             recyclePixels(pixels)
@@ -333,10 +364,10 @@ class ExpoMediaPipePoseView(context: Context, appContext: AppContext) :
         }
     }
 
-    private fun recyclePixels(pixels: Bitmap?) {
-        if (pixels == null) return
-        if (pixels.isRecycled) return
-        pixels.recycle()
+    private fun recyclePixels(pixels: Bitmap) {
+        if (!pixels.isRecycled) {
+            pixels.recycle()
+        }
     }
 
     private fun emitFailure(code: String, token: Int) {
@@ -351,9 +382,11 @@ class ExpoMediaPipePoseView(context: Context, appContext: AppContext) :
 
     private fun emit(token: Int, callback: () -> Unit) {
         mainExecutor.execute {
-            val currentGeneration = generation.get() == token && requestedOptions != null
-            if (destroyed || !currentGeneration) return@execute
-            callback()
+            val isCurrent = generation.get() == token && requestedOptions != null
+
+            if (!destroyed && isCurrent) {
+                callback()
+            }
         }
     }
 }
