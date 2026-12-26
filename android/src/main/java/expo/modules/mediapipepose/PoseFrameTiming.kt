@@ -1,10 +1,7 @@
 package expo.modules.mediapipepose
 
 data class PoseProcessingOptions(val frameLimit: Int = 30, val callbackFps: Int = 30) {
-    fun isValid(): Boolean {
-        if (frameLimit !in 1..60) return false
-        return callbackFps in 1..60
-    }
+    fun isValid(): Boolean = frameLimit in 1..60 && callbackFps in 1..60
 }
 
 class PoseCadence {
@@ -15,22 +12,34 @@ class PoseCadence {
     fun allows(nowMs: Double, fps: Int): Boolean {
         val intervalMs = 1000.0 / fps
         val lastAccepted = lastAcceptedMs
+
         if (lastAccepted != null && previousFps != fps) {
             nextDueMs = lastAccepted + intervalMs
         }
+
         previousFps = fps
         val deadline = nextDueMs
+
         if (deadline == null) {
             lastAcceptedMs = nowMs
             nextDueMs = nowMs + intervalMs
             return true
         }
+
         val toleranceMs = minOf(5.0, intervalMs * 0.25)
-        if (nowMs + toleranceMs < deadline) return false
+
+        if (nowMs + toleranceMs < deadline) {
+            return false
+        }
+
         val missedFullInterval = nowMs >= deadline + intervalMs
-        nextDueMs =
-            if (missedFullInterval) nowMs + intervalMs
-            else maxOf(deadline + intervalMs, nowMs + intervalMs - toleranceMs)
+
+        if (missedFullInterval) {
+            nextDueMs = nowMs + intervalMs
+        } else {
+            nextDueMs = maxOf(deadline + intervalMs, nowMs + intervalMs - toleranceMs)
+        }
+
         lastAcceptedMs = nowMs
         return true
     }
