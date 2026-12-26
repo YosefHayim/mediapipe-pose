@@ -1,6 +1,6 @@
 import { useState } from "react";
-import type { PoseFrame } from "./landmarks/pose-frame";
-import { type PosePhotoRequest, readPosePhoto } from "./read-pose-file";
+import type { PoseFrame } from "../landmarks/pose-frame";
+import { type PosePhotoRequest, readPosePhoto } from "./read-photo";
 
 export interface PosePhotoRead {
 	frame: PoseFrame | null;
@@ -20,17 +20,14 @@ export function usePosePhoto(): PosePhotoRead {
 			setFailure(null);
 		} catch (error) {
 			setFrame(null);
-			setFailure(readThrownMessage(error));
+
+			if (!(error instanceof Error)) {
+				throw error;
+			}
+
+			setFailure(error.message);
 		}
 	}
 
 	return { frame, failure, read };
-}
-
-function readThrownMessage(error: unknown): string {
-	const isError = error instanceof Error;
-
-	if (isError) return error.message;
-
-	throw error;
 }

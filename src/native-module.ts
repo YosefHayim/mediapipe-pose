@@ -1,5 +1,5 @@
 import { requireNativeModule } from "expo";
-import type { NativePoseImageSettings } from "./pose-settings";
+import type { NativePoseImageSettings } from "./settings";
 
 export interface PoseNativeModule {
 	analyzePoseImage(

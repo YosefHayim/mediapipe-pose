@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { LANDMARK_NAMES, type LandmarkName } from "./landmark-names";
+import { LANDMARK_NAMES, type LandmarkName } from "./names";
+import { parsePoseFrame } from "./parse-pose-frame";
 import {
 	type LandmarkPoint,
 	placeLandmarkInView,
 	pointInImage,
-	readPoseFrame,
 } from "./pose-frame";
 
 const visibleWrist: LandmarkPoint = {
@@ -15,7 +15,7 @@ const visibleWrist: LandmarkPoint = {
 	presence: 0.8,
 };
 
-function readPoseFrameTests() {
+function parsePoseFrameTests() {
 	test(
 		"an app reads the left wrist by name from the camera joint list",
 		readsTheLeftWristByName,
@@ -49,13 +49,13 @@ function placeLandmarkInViewTests() {
 	);
 }
 
-describe("readPoseFrame", readPoseFrameTests);
+describe("parsePoseFrame", parsePoseFrameTests);
 describe("pointInImage", pointInImageTests);
 describe("placeLandmarkInView", placeLandmarkInViewTests);
 
 function readsTheLeftWristByName() {
 	const mediaPipeLeftWristIndex = 15;
-	const poseFrame = readPoseFrame({
+	const poseFrame = parsePoseFrame({
 		landmarks: jointsAt(mediaPipeLeftWristIndex, visibleWrist),
 		worldLandmarks: jointsAt(mediaPipeLeftWristIndex, {
 			...visibleWrist,
@@ -71,7 +71,9 @@ function readsTheLeftWristByName() {
 	});
 	const isFrameMissing = poseFrame == null;
 
-	if (isFrameMissing) throw new Error("The camera frame had no pose.");
+	if (isFrameMissing) {
+		throw new Error("The camera frame had no pose.");
+	}
 
 	expect(LANDMARK_NAMES[mediaPipeLeftWristIndex]).toBe("leftWrist");
 	expect(poseFrame.landmarks.leftWrist).toEqual(visibleWrist);
@@ -86,7 +88,7 @@ function readsTheLeftWristByName() {
 function keepsPeopleSeparate() {
 	const frontNose: LandmarkPoint = { ...visibleWrist, x: 0.2 };
 	const backWrist: LandmarkPoint = { ...visibleWrist, x: 0.8 };
-	const poseFrame = readPoseFrame({
+	const poseFrame = parsePoseFrame({
 		landmarks: jointsNamed({ nose: frontNose }),
 		worldLandmarks: jointsNamed({}),
 		poses: [
@@ -102,7 +104,9 @@ function keepsPeopleSeparate() {
 	});
 	const isFrameMissing = poseFrame == null;
 
-	if (isFrameMissing) throw new Error("The camera frame had no pose.");
+	if (isFrameMissing) {
+		throw new Error("The camera frame had no pose.");
+	}
 
 	expect(poseFrame.landmarks.nose).toEqual(frontNose);
 	expect(poseFrame.landmarks.leftWrist).toBeNull();
@@ -111,12 +115,12 @@ function keepsPeopleSeparate() {
 }
 
 function readsAPhotoAndAVideo() {
-	const photo = readPoseFrame({
+	const photo = parsePoseFrame({
 		landmarks: jointsNamed({ leftWrist: visibleWrist }),
 		worldLandmarks: jointsNamed({ leftWrist: visibleWrist }),
 		imageSize: { width: 200, height: 80 },
 	});
-	const video = readPoseFrame({
+	const video = parsePoseFrame({
 		timestampMs: 40,
 		detection: {
 			landmarks: jointsNamed({ leftWrist: visibleWrist }),
@@ -126,11 +130,15 @@ function readsAPhotoAndAVideo() {
 	});
 	const isPhotoMissing = photo == null;
 
-	if (isPhotoMissing) throw new Error("The photo had no pose.");
+	if (isPhotoMissing) {
+		throw new Error("The photo had no pose.");
+	}
 
 	const isVideoMissing = video == null;
 
-	if (isVideoMissing) throw new Error("The video frame had no pose.");
+	if (isVideoMissing) {
+		throw new Error("The video frame had no pose.");
+	}
 
 	expect(photo.landmarks.leftWrist).toEqual(visibleWrist);
 	expect(video.landmarks.leftWrist).toEqual(visibleWrist);
@@ -143,7 +151,7 @@ function readsAPhotoAndAVideo() {
 function dropsAnUnreadableEvent() {
 	const halfNose = jointsNamed({});
 	halfNose[0] = { x: 0.1, y: 0.2, z: 0, presence: 1 };
-	const poseFrame = readPoseFrame({
+	const poseFrame = parsePoseFrame({
 		landmarks: halfNose,
 		worldLandmarks: jointsNamed({}),
 		poses: [],
@@ -156,10 +164,12 @@ function dropsAnUnreadableEvent() {
 	});
 	const isFrameMissing = poseFrame == null;
 
-	if (isFrameMissing) throw new Error("A half joint should still be a frame.");
+	if (isFrameMissing) {
+		throw new Error("A half joint should still be a frame.");
+	}
 
-	expect(readPoseFrame(null)).toBeNull();
-	expect(readPoseFrame({ landmarks: "nope" })).toBeNull();
+	expect(parsePoseFrame(null)).toBeNull();
+	expect(parsePoseFrame({ landmarks: "nope" })).toBeNull();
 	expect(poseFrame.landmarks.nose).toBeNull();
 }
 

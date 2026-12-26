@@ -1,6 +1,6 @@
 import { useState } from "react";
-import type { PoseFrame } from "./landmarks/pose-frame";
-import { type PoseVideoRequest, readPoseVideo } from "./read-pose-file";
+import type { PoseFrame } from "../landmarks/pose-frame";
+import { type PoseVideoRequest, readPoseVideo } from "./read-video";
 
 export interface PoseVideoRead {
 	frames: PoseFrame[];
@@ -26,47 +26,29 @@ export function usePoseVideo(): PoseVideoRead {
 		} catch (error) {
 			setFrames([]);
 			setShownFrameIndex(0);
-			setFailure(readThrownMessage(error));
+
+			if (!(error instanceof Error)) {
+				throw error;
+			}
+
+			setFailure(error.message);
 		}
 	}
 
 	function chooseShownFrame(frameIndex: number) {
-		const isWhole = Number.isInteger(frameIndex);
-		const isFraction = isWhole == false;
-
-		refuseMissingSampleFrame(isFraction);
-
-		const isBeforeStart = frameIndex < 0;
-
-		refuseMissingSampleFrame(isBeforeStart);
-
-		const isPastEnd = frameIndex >= frames.length;
-
-		refuseMissingSampleFrame(isPastEnd);
+		if (frames[frameIndex] == null) {
+			throw new Error("That video frame is not in the sample.");
+		}
 
 		setShownFrameIndex(frameIndex);
 	}
 
-	const shownFrame = frames[shownFrameIndex] ?? null;
-
 	return {
 		frames,
 		shownFrameIndex,
-		shownFrame,
+		shownFrame: frames[shownFrameIndex] ?? null,
 		failure,
 		read,
 		chooseShownFrame,
 	};
-}
-
-function refuseMissingSampleFrame(isOutside: boolean) {
-	if (isOutside) throw new Error("That video frame is not in the sample.");
-}
-
-function readThrownMessage(error: unknown): string {
-	const isError = error instanceof Error;
-
-	if (isError) return error.message;
-
-	throw error;
 }

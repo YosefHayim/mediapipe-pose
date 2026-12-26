@@ -20,6 +20,9 @@
 			},
 			"complexity": {
 				"useLiteralKeys": "off"
+			},
+			"style": {
+				"useBlockStatements": "error"
 			}
 		}
 	},

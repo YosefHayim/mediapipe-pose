@@ -62,8 +62,8 @@ export function PoseScreen() {
       style={{ flex: 1 }}
       isCameraRunning={camera.isCameraRunning}
       cameraFacing={camera.cameraFacing}
-      onPoseFrame={camera.readFrame}
-      onPoseFailure={camera.readFailure}
+      onPoseFrame={camera.handlePoseFrame}
+      onPoseFailure={camera.handlePoseFailure}
     />
   );
 }
@@ -123,8 +123,8 @@ export function PoseScreen() {
       skeletonRendering={camera.skeletonRendering}
       skeletonColor={camera.skeletonColor}
       skeletonJoints={camera.skeletonJoints}
-      onPoseFrame={camera.readFrame}
-      onPoseFailure={camera.readFailure}
+      onPoseFrame={camera.handlePoseFrame}
+      onPoseFailure={camera.handlePoseFailure}
     />
   );
 }
@@ -276,7 +276,16 @@ pnpm install
 pnpm check
 ```
 
-`pnpm check` builds, lints, typechecks, then tests. Instructions for coding agents are in [AGENTS.md](AGENTS.md).
+`pnpm check` builds, lints, typechecks, then tests.
+
+## Upgrading to 0.6.0
+
+`usePoseCamera` renamed two functions to match the view's `onPoseFrame` and `onPoseFailure`:
+
+| Before | Now |
+| --- | --- |
+| `camera.readFrame` | `camera.handlePoseFrame` |
+| `camera.readFailure` | `camera.handlePoseFailure` |
 
 ## License
 
