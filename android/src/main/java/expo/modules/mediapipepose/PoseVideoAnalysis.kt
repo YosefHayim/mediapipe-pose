@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.os.Build
-import android.os.SystemClock
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
@@ -155,36 +154,13 @@ internal class PoseVideoAnalysis {
                     }
                 try {
                     val image = BitmapImageBuilder(pixels).build()
-                    var outputMasks = emptyList<com.google.mediapipe.framework.image.MPImage>()
                     try {
-                        val started = SystemClock.elapsedRealtimeNanos()
                         val result = current.detector.detectForVideo(image, timestampMs)
-                        val inferenceDurationMs =
-                            (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0
-                        outputMasks = result.segmentationMasks().orElse(emptyList())
                         val landmarkPayload = PoseLandmarkPayload.make(result)
-                        val detection =
-                            landmarkPayload +
-                                mapOf(
-                                    "imageSize" to
-                                        mapOf("width" to pixels.width, "height" to pixels.height),
-                                    "inferenceDurationMs" to inferenceDurationMs,
-                                    "model" to
-                                        mapOf(
-                                            "variant" to current.options.modelVariant,
-                                            "delegate" to current.options.poseDelegate,
-                                            "source" to
-                                                if (current.options.modelPath == null) "bundled"
-                                                else "local",
-                                        ),
-                                )
-                        mapOf(
-                            "timestampMs" to timestampMs,
-                            "decodedTimestampMs" to null,
-                            "detection" to detection,
-                        )
+                        val imageSize = mapOf("width" to pixels.width, "height" to pixels.height)
+                        val detection = landmarkPayload + mapOf("imageSize" to imageSize)
+                        mapOf("timestampMs" to timestampMs, "detection" to detection)
                     } finally {
-                        outputMasks.forEach { it.close() }
                         image.close()
                     }
                 } finally {

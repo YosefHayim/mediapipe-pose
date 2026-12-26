@@ -31,14 +31,10 @@ public class ExpoMediaPipePoseModule: Module {
       }
     }
     View(ExpoMediaPipePoseView.self) {
-      Events("onCameraConfigured", "onLandmark", "onInferenceError", "onPerformanceMetrics")
+      Events("onLandmark", "onInferenceError")
       Prop("isActive") { (view: ExpoMediaPipePoseView, active: Bool) in view.isActive = active }
       Prop("cameraFacing") { (view: ExpoMediaPipePoseView, facing: String) in
         view.options.facing = facing
-      }
-      Prop("cameraLens") { (view: ExpoMediaPipePoseView, lens: String) in view.options.lens = lens }
-      Prop("cameraZoomFactor") { (view: ExpoMediaPipePoseView, zoom: Double) in
-        view.options.zoom = zoom
       }
       Prop("frameLimit") { (view: ExpoMediaPipePoseView, limit: Int) in
         view.processingOptions.frameLimit = limit
@@ -47,15 +43,6 @@ public class ExpoMediaPipePoseModule: Module {
       }
       Prop("callbackFps") { (view: ExpoMediaPipePoseView, fps: Int) in
         view.processingOptions.callbackFps = fps
-      }
-      Prop("performanceMetricsEnabled") { (view: ExpoMediaPipePoseView, enabled: Bool) in
-        view.processingOptions.metricsEnabled = enabled
-      }
-      Prop("personMaskEnabled") { (view: ExpoMediaPipePoseView, enabled: Bool) in
-        view.options.personMaskEnabled = enabled
-      }
-      Prop("maskMaxDimension") { (view: ExpoMediaPipePoseView, dimension: Int) in
-        view.options.maskMaxDimension = dimension
       }
       Prop("maxPoses") { (view: ExpoMediaPipePoseView, count: Int) in view.options.maxPoses = count
       }

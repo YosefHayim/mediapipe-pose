@@ -6,9 +6,7 @@ final class ExpoMediaPipePoseView: ExpoView, AVCaptureVideoDataOutputSampleBuffe
   var options = PoseCameraOptions()
   var processingOptions = PoseProcessingOptions()
   var isActive = true
-  let onCameraConfigured = EventDispatcher()
   let onLandmark = EventDispatcher()
-  let onPerformanceMetrics = EventDispatcher()
   let onInferenceError = EventDispatcher()
 
   private let session = AVCaptureSession()
@@ -22,10 +20,6 @@ final class ExpoMediaPipePoseView: ExpoView, AVCaptureVideoDataOutputSampleBuffe
   private var videoOutput: AVCaptureVideoDataOutput?
   private var captureOptions: PoseCameraOptions?
   private var captureGeneration = 0
-  private var effectiveLens = "wide"
-  private var appliedZoom = 1.0
-  private var acknowledged = false
-  private var frameNumber = 0
   private var lastTimestamp = -1
   private var appliedProcessingOptions = PoseProcessingOptions()
   private var frameTiming = PoseFrameTiming()
@@ -138,7 +132,7 @@ final class ExpoMediaPipePoseView: ExpoView, AVCaptureVideoDataOutputSampleBuffe
     do {
       detector = try openDetector(requested)
     } catch {
-      emitFailure("modelInitialization", token: token)
+      emitFailure("modelLoad", token: token)
       return
     }
     do {
@@ -150,8 +144,6 @@ final class ExpoMediaPipePoseView: ExpoView, AVCaptureVideoDataOutputSampleBuffe
       }
       captureOptions = requested
       captureGeneration = token
-      acknowledged = false
-      frameNumber = 0
       lastTimestamp = -1
       frameTiming = PoseFrameTiming()
       session.startRunning()
@@ -178,8 +170,7 @@ final class ExpoMediaPipePoseView: ExpoView, AVCaptureVideoDataOutputSampleBuffe
   }
 
   private func configureCamera(_ requested: PoseCameraOptions) throws {
-    guard let camera = PoseCameraCapabilities.camera(facing: requested.facing, lens: requested.lens)
-    else {
+    guard let camera = PoseCameraCapabilities.camera(facing: requested.facing) else {
       throw CameraFailure.unavailableCamera
     }
     let input = try AVCaptureDeviceInput(device: camera)
@@ -206,11 +197,6 @@ final class ExpoMediaPipePoseView: ExpoView, AVCaptureVideoDataOutputSampleBuffe
     let interval = CMTime(value: 1, timescale: Int32(requested.previewFps))
     camera.activeVideoMinFrameDuration = interval
     camera.activeVideoMaxFrameDuration = interval
-    appliedZoom = min(
-      max(requested.zoom, max(1, Double(camera.minAvailableVideoZoomFactor))),
-      min(100, Double(camera.maxAvailableVideoZoomFactor)))
-    camera.videoZoomFactor = CGFloat(appliedZoom)
-    effectiveLens = camera.deviceType == .builtInUltraWideCamera ? "ultraWide" : "wide"
   }
 
   private func configureConnection(_ connection: AVCaptureConnection?, requested: PoseCameraOptions)
@@ -235,53 +221,18 @@ final class ExpoMediaPipePoseView: ExpoView, AVCaptureVideoDataOutputSampleBuffe
     let token = captureGeneration
     let nowMs = CACurrentMediaTime() * 1000
     let processing = appliedProcessingOptions
-    let performance = frameTiming.observeFrame(at: nowMs)
-    if processing.metricsEnabled, let performance {
-      emit(onPerformanceMetrics, performance.event, token: token)
-    }
     guard frameTiming.shouldInfer(at: nowMs, fps: processing.frameLimit) else { return }
     let timestamp = Int(nowMs)
     guard timestamp > lastTimestamp else { return }
     lastTimestamp = timestamp
-    let width = CVPixelBufferGetWidth(pixels)
-    let height = CVPixelBufferGetHeight(pixels)
-    if !acknowledged {
-      acknowledged = true
-      emit(
-        onCameraConfigured,
-        [
-          "effectiveFacing": requested.facing, "effectiveLens": effectiveLens,
-          "appliedZoomFactor": appliedZoom, "mirrored": requested.facing == "front",
-          "captureWidth": width, "captureHeight": height,
-        ], token: token)
-    }
     let receivedAt = Date().timeIntervalSince1970 * 1000
-    frameNumber += 1
     do {
       let frame = try MPImage(sampleBuffer: sampleBuffer, orientation: .up)
-      let inferenceStartedAt = CACurrentMediaTime()
       let inference = try detector.detect(videoFrame: frame, timestampInMilliseconds: timestamp)
-      let inferenceDurationMs = (CACurrentMediaTime() - inferenceStartedAt) * 1000
-      frameTiming.recordInference(durationMs: inferenceDurationMs)
       guard frameTiming.shouldDeliver(at: nowMs, fps: processing.callbackFps) else { return }
-      let thermal: String
-      switch ProcessInfo.processInfo.thermalState {
-      case .nominal: thermal = "nominal"
-      case .fair: thermal = "fair"
-      case .serious: thermal = "serious"
-      case .critical: thermal = "critical"
-      @unknown default: thermal = "unknown"
-      }
       let metadata: [String: Any] = [
-        "width": width, "height": height, "cameraFacing": requested.facing,
-        "cameraLens": effectiveLens, "cameraMirrored": requested.facing == "front",
-        "cameraZoomFactor": appliedZoom,
-        "receivedAtMs": receivedAt, "frameNumber": frameNumber,
-        "inferenceDurationMs": inferenceDurationMs,
-        "poseCount": inference.landmarks.count, "luminance": try luminance(pixels),
-        "thermalState": thermal,
-        "poseModelDelegate": requested.poseDelegate, "poseModelVariant": requested.modelVariant,
-        "poseModelSource": requested.modelPath == nil ? "bundled" : "local",
+        "width": CVPixelBufferGetWidth(pixels), "height": CVPixelBufferGetHeight(pixels),
+        "cameraFacing": requested.facing, "receivedAtMs": receivedAt,
       ]
       var event = try PoseLandmarkPayload.make(inference)
       event["additionalData"] = metadata
@@ -290,28 +241,6 @@ final class ExpoMediaPipePoseView: ExpoView, AVCaptureVideoDataOutputSampleBuffe
       captureOptions = nil
       emitFailure("inferenceRuntime", token: token)
     }
-  }
-
-  private func luminance(_ pixels: CVPixelBuffer) throws -> Double {
-    CVPixelBufferLockBaseAddress(pixels, .readOnly)
-    defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
-    guard let bytes = CVPixelBufferGetBaseAddress(pixels)?.assumingMemoryBound(to: UInt8.self)
-    else { throw CameraFailure.unavailablePixels }
-    let width = CVPixelBufferGetWidth(pixels)
-    let height = CVPixelBufferGetHeight(pixels)
-    let strideBytes = CVPixelBufferGetBytesPerRow(pixels)
-    var total = 0.0
-    var count = 0
-    for row in stride(from: 0, to: height, by: max(1, height / 16)) {
-      for column in stride(from: 0, to: width, by: max(1, width / 16)) {
-        let offset = row * strideBytes + column * 4
-        total +=
-          0.2126 * Double(bytes[offset + 2]) + 0.7152 * Double(bytes[offset + 1]) + 0.0722
-          * Double(bytes[offset])
-        count += 1
-      }
-    }
-    return total / Double(max(1, count)) / 255
   }
 
   private func emitFailure(_ code: String, token: Int) {
@@ -334,5 +263,4 @@ final class ExpoMediaPipePoseView: ExpoView, AVCaptureVideoDataOutputSampleBuffe
 
 private enum CameraFailure: Error {
   case unavailableCamera
-  case unavailablePixels
 }

@@ -4,8 +4,6 @@ import MediaPipeTasksVision
 import UIKit
 
 internal struct PoseImageOptions: Record {
-  @Field var personMaskEnabled: Bool = false
-  @Field var maskMaxDimension: Int = 256
   @Field var maxPoses: Int = 1
   @Field var modelVariant: String = "full"
   @Field var modelPath: String? = nil
@@ -16,7 +14,6 @@ internal struct PoseImageOptions: Record {
   @Field var minTrackingConfidence: Double = 0.5
 
   func validate() throws {
-    guard (64...512).contains(maskMaxDimension) else { throw PoseMediaError.invalidOptions }
     guard (1...6).contains(maxPoses) else { throw PoseMediaError.invalidOptions }
     guard (256...2048).contains(maxImageDimension) else { throw PoseMediaError.invalidOptions }
     guard ["gpu", "cpu"].contains(poseDelegate) else { throw PoseMediaError.invalidOptions }
@@ -73,16 +70,9 @@ internal enum PoseImageAnalysis {
       configuration.minTrackingConfidence = Float(options.minTrackingConfidence)
       let detector = try PoseLandmarker(options: configuration)
       let image = try MPImage(uiImage: UIImage(cgImage: pixels))
-      let started = ProcessInfo.processInfo.systemUptime
       let result = try detector.detect(image: image)
-      let duration = (ProcessInfo.processInfo.systemUptime - started) * 1000
       var payload = try PoseLandmarkPayload.make(result)
       payload["imageSize"] = ["width": pixels.width, "height": pixels.height]
-      payload["inferenceDurationMs"] = duration
-      payload["model"] = [
-        "variant": options.modelVariant, "delegate": options.poseDelegate,
-        "source": options.modelPath == nil ? "bundled" : "local",
-      ]
       return payload
     }
   }

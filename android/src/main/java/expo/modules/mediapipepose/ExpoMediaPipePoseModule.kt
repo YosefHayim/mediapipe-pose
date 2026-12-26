@@ -60,18 +60,12 @@ class ExpoMediaPipePoseModule : Module() {
             videos.destroy()
         }
         View(ExpoMediaPipePoseView::class) {
-            Events("onCameraConfigured", "onLandmark", "onInferenceError", "onPerformanceMetrics")
+            Events("onLandmark", "onInferenceError")
             Prop("isActive") { view: ExpoMediaPipePoseView, active: Boolean ->
                 view.isActive = active
             }
             Prop("cameraFacing") { view: ExpoMediaPipePoseView, facing: String ->
                 view.options = view.options.copy(facing = facing)
-            }
-            Prop("cameraLens") { view: ExpoMediaPipePoseView, lens: String ->
-                view.options = view.options.copy(lens = lens)
-            }
-            Prop("cameraZoomFactor") { view: ExpoMediaPipePoseView, zoom: Double ->
-                view.options = view.options.copy(zoom = zoom)
             }
             Prop("frameLimit") { view: ExpoMediaPipePoseView, limit: Int ->
                 view.processingOptions = view.processingOptions.copy(frameLimit = limit)
@@ -81,15 +75,6 @@ class ExpoMediaPipePoseModule : Module() {
             }
             Prop("callbackFps") { view: ExpoMediaPipePoseView, fps: Int ->
                 view.processingOptions = view.processingOptions.copy(callbackFps = fps)
-            }
-            Prop("performanceMetricsEnabled") { view: ExpoMediaPipePoseView, enabled: Boolean ->
-                view.processingOptions = view.processingOptions.copy(metricsEnabled = enabled)
-            }
-            Prop("personMaskEnabled") { view: ExpoMediaPipePoseView, enabled: Boolean ->
-                view.options = view.options.copy(personMaskEnabled = enabled)
-            }
-            Prop("maskMaxDimension") { view: ExpoMediaPipePoseView, dimension: Int ->
-                view.options = view.options.copy(maskMaxDimension = dimension)
             }
             Prop("maxPoses") { view: ExpoMediaPipePoseView, count: Int ->
                 view.options = view.options.copy(maxPoses = count)
