@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
-import android.os.SystemClock
 import androidx.exifinterface.media.ExifInterface
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.vision.core.RunningMode
@@ -14,8 +13,6 @@ import expo.modules.kotlin.records.Record
 import java.io.File
 
 internal class PoseImageOptions : Record {
-    @Field var personMaskEnabled: Boolean = false
-    @Field var maskMaxDimension: Int = 256
     @Field var maxPoses: Int = 1
     @Field var modelVariant: String = "full"
     @Field var modelPath: String? = null
@@ -25,7 +22,6 @@ internal class PoseImageOptions : Record {
     @Field var minPosePresenceConfidence: Double = 0.5
 
     fun validate() {
-        require(maskMaxDimension in 64..512)
         require(maxPoses in 1..6)
         require(maxImageDimension in 256..2048)
         require(poseDelegate in listOf("gpu", "cpu"))
@@ -60,28 +56,11 @@ internal object PoseImageAnalysis {
                     .build()
             PoseLandmarker.createFromOptions(context, configuration).use { detector ->
                 val image = BitmapImageBuilder(pixels).build()
-                var outputMasks = emptyList<com.google.mediapipe.framework.image.MPImage>()
                 try {
-                    val started = SystemClock.elapsedRealtimeNanos()
-                    val result = detector.detect(image)
-                    outputMasks = result.segmentationMasks().orElse(emptyList())
-                    val duration = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0
-                    val landmarkPayload = PoseLandmarkPayload.make(result)
-                    return landmarkPayload +
-                        mapOf(
-                            "imageSize" to
-                                mapOf("width" to pixels.width, "height" to pixels.height),
-                            "inferenceDurationMs" to duration,
-                            "model" to
-                                mapOf(
-                                    "variant" to options.modelVariant,
-                                    "delegate" to options.poseDelegate,
-                                    "source" to
-                                        if (options.modelPath == null) "bundled" else "local",
-                                ),
-                        )
+                    val landmarkPayload = PoseLandmarkPayload.make(detector.detect(image))
+                    val imageSize = mapOf("width" to pixels.width, "height" to pixels.height)
+                    return landmarkPayload + mapOf("imageSize" to imageSize)
                 } finally {
-                    outputMasks.forEach { it.close() }
                     image.close()
                 }
             }

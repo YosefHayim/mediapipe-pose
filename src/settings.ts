@@ -23,8 +23,6 @@ export interface PoseSettingsRequest {
 }
 
 export interface NativePoseImageSettings {
-	personMaskEnabled: false;
-	maskMaxDimension: 256;
 	maxPoses: number;
 	modelVariant: PoseModel;
 	modelPath: string | null;
@@ -105,8 +103,6 @@ export function createNativePoseImageSettings(
 	poseSettings: PoseSettings,
 ): NativePoseImageSettings {
 	return {
-		personMaskEnabled: false,
-		maskMaxDimension: 256,
 		maxPoses: poseSettings.maxPoseCount,
 		modelVariant: poseSettings.poseModel,
 		modelPath: poseSettings.poseModelPath,

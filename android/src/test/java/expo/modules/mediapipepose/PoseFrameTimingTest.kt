@@ -5,25 +5,18 @@ import org.junit.Test
 
 class PoseFrameTimingTest {
     @Test
-    fun independentCadenceAndMeasuredWindow() {
+    fun framesAndResultsKeepTheirOwnRates() {
         val timing = PoseFrameTiming()
+        var inferenceCount = 0
+        var resultCount = 0
         for (index in 0 until 60) {
             val timestamp = index * 1000.0 / 60
-            assertNull(timing.observeFrame(timestamp))
             if (!timing.shouldInfer(timestamp, 15)) continue
-            timing.recordInference(12.0)
-            timing.shouldDeliver(timestamp, 5)
+            inferenceCount += 1
+            if (timing.shouldDeliver(timestamp, 5)) resultCount += 1
         }
-        val metrics = requireNotNull(timing.observeFrame(1000.0))
-        assertEquals(60, metrics.observedFrames)
-        assertEquals(15, metrics.inferenceCount)
-        assertEquals(5, metrics.resultCount)
-        assertEquals(45, metrics.skippedInferenceFrames)
-        assertEquals(12.0, requireNotNull(metrics.averageInferenceDurationMs), 0.0)
-        assertEquals(60.0, metrics.observedFps, 0.0)
-        assertEquals(15.0, metrics.inferenceFps, 0.0)
-        assertEquals(5.0, metrics.resultFps, 0.0)
-        assertEquals(45, metrics.event["skippedInferenceFrames"])
+        assertEquals(15, inferenceCount)
+        assertEquals(5, resultCount)
     }
 
     @Test
@@ -63,13 +56,7 @@ class PoseFrameTimingTest {
     }
 
     @Test
-    fun emptyWindowAndInvalidRatesRemainExplicit() {
-        val timing = PoseFrameTiming()
-        assertNull(timing.observeFrame(0.0))
-        val metrics = requireNotNull(timing.observeFrame(2000.0))
-        assertNull(metrics.averageInferenceDurationMs)
-        assertNull(metrics.event["averageInferenceDurationMs"])
-        assertEquals(0.0, metrics.inferenceFps, 0.0)
+    fun ratesOutsideOneToSixtyAreRefused() {
         assertTrue(PoseProcessingOptions(frameLimit = 1, callbackFps = 60).isValid())
         assertFalse(PoseProcessingOptions(frameLimit = 0).isValid())
         assertFalse(PoseProcessingOptions(callbackFps = 61).isValid())

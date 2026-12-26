@@ -2,33 +2,18 @@ import Foundation
 
 @main
 struct FrameTimingTests {
-  static func main() throws {
+  static func main() {
     var timing = PoseFrameTiming()
+    var inferenceCount = 0
+    var resultCount = 0
     for index in 0..<60 {
       let timestamp = Double(index) * 1000 / 60
-      precondition(timing.observeFrame(at: timestamp) == nil)
       if !timing.shouldInfer(at: timestamp, fps: 15) { continue }
-      timing.recordInference(durationMs: 12)
-      _ = timing.shouldDeliver(at: timestamp, fps: 5)
+      inferenceCount += 1
+      if timing.shouldDeliver(at: timestamp, fps: 5) { resultCount += 1 }
     }
-    let metrics = timing.observeFrame(at: 1000)!
-    precondition(metrics.observedFrames == 60)
-    precondition(metrics.inferenceCount == 15)
-    precondition(metrics.resultCount == 5)
-    precondition(metrics.skippedInferenceFrames == 45)
-    precondition(metrics.averageInferenceDurationMs == 12)
-    precondition(metrics.observedFps == 60)
-    precondition(metrics.inferenceFps == 15)
-    precondition(metrics.resultFps == 5)
-    let encoded = try JSONSerialization.data(withJSONObject: metrics.event, options: [.sortedKeys])
-    let decoded = try JSONDecoder().decode([String: Double].self, from: encoded)
-    precondition(
-      decoded == [
-        "intervalMs": 1000, "observedFrames": 60, "inferenceCount": 15, "resultCount": 5,
-        "skippedInferenceFrames": 45, "observedFps": 60, "inferenceFps": 15,
-        "resultFps": 5, "averageInferenceDurationMs": 12,
-      ])
-    print(String(decoding: encoded, as: UTF8.self))
+    precondition(inferenceCount == 15)
+    precondition(resultCount == 5)
 
     var dynamic = PoseFrameTiming()
     precondition(dynamic.shouldInfer(at: 0, fps: 1))
@@ -60,15 +45,9 @@ struct FrameTimingTests {
     }
     precondition((300...301).contains(accepted))
 
-    var idle = PoseFrameTiming()
-    precondition(idle.observeFrame(at: 0) == nil)
-    let noInference = idle.observeFrame(at: 2000)!
-    precondition(noInference.averageInferenceDurationMs == nil)
-    precondition(noInference.inferenceFps == 0)
-    precondition(noInference.event["averageInferenceDurationMs"] is NSNull)
     precondition(PoseProcessingOptions(frameLimit: 1, callbackFps: 60).isValid)
     precondition(!PoseProcessingOptions(frameLimit: 0).isValid)
     precondition(!PoseProcessingOptions(callbackFps: 61).isValid)
-    print("Swift frame timing: independent cadence, rate changes, metrics and validation passed")
+    print("Swift frame timing: independent cadence, rate changes and validation passed")
   }
 }

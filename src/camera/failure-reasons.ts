@@ -21,9 +21,8 @@ export function parseFailureReason(nativeEvent: unknown): PoseFailureReason {
 	const failureCode = nativeEvent["code"];
 
 	switch (failureCode) {
-		case "modelInitialization":
-			return "modelLoad";
 		case "cameraPermission":
+		case "modelLoad":
 		case "cameraRuntime":
 		case "cameraConfiguration":
 		case "inferenceRuntime":

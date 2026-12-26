@@ -102,21 +102,11 @@ internal final class PoseVideoAnalysis {
             throw PoseMediaError.videoUnavailable
           }
           let image = try MPImage(uiImage: UIImage(cgImage: decoded.image))
-          let started = ProcessInfo.processInfo.systemUptime
           let result = try detector.detect(videoFrame: image, timestampInMilliseconds: timestampMs)
-          let inferenceDurationMs = (ProcessInfo.processInfo.systemUptime - started) * 1000
           var detection = try PoseLandmarkPayload.make(result)
           detection["imageSize"] = ["width": decoded.image.width, "height": decoded.image.height]
-          detection["inferenceDurationMs"] = inferenceDurationMs
-          detection["model"] = [
-            "variant": current.options.modelVariant, "delegate": current.options.poseDelegate,
-            "source": current.options.modelPath == nil ? "bundled" : "local",
-          ]
           current.phase = .ready
-          return [
-            "timestampMs": timestampMs, "decodedTimestampMs": decoded.actualTime.seconds * 1000,
-            "detection": detection,
-          ]
+          return ["timestampMs": timestampMs, "detection": detection]
         }
       }
     } catch {

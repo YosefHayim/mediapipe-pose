@@ -5,8 +5,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Matrix
-import android.os.Build
-import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Range
 import android.util.Size
@@ -42,9 +40,7 @@ class ExpoMediaPipePoseView(context: Context, appContext: AppContext) :
     var processingOptions = PoseProcessingOptions()
     @Volatile private var appliedProcessingOptions = PoseProcessingOptions()
     var isActive = true
-    private val onCameraConfigured by EventDispatcher()
     private val onLandmark by EventDispatcher()
-    private val onPerformanceMetrics by EventDispatcher<Map<String, Any?>>()
     private val onInferenceError by EventDispatcher()
     private val previewView =
         PreviewView(context).apply {
@@ -154,7 +150,7 @@ class ExpoMediaPipePoseView(context: Context, appContext: AppContext) :
                 detector = openDetector(requested)
                 mainExecutor.execute { bindCamera(owner, requested, token) }
             } catch (_: Exception) {
-                emitFailure("modelInitialization", token)
+                emitFailure("modelLoad", token)
             }
         }
     }
@@ -244,23 +240,7 @@ class ExpoMediaPipePoseView(context: Context, appContext: AppContext) :
                             .addUseCase(cameraAnalysis)
                             .build()
                     val camera = activeProvider.bindToLifecycle(owner, selector, useCases)
-                    val zoomState = requireNotNull(camera.cameraInfo.zoomState.value)
-                    val minimumZoom = maxOf(1f, zoomState.minZoomRatio)
-                    val maximumZoom = minOf(100f, zoomState.maxZoomRatio)
-                    val appliedZoom = requested.zoom.toFloat().coerceIn(minimumZoom, maximumZoom)
-                    val zoomChange = camera.cameraControl.setZoomRatio(appliedZoom)
-                    zoomChange.addListener(
-                        zoomReady@{
-                            if (generation.get() != token) return@zoomReady
-                            try {
-                                zoomChange.get()
-                                attachAnalyzer(cameraAnalysis, requested, token, appliedZoom)
-                            } catch (_: Exception) {
-                                emitFailure("cameraConfiguration", token)
-                            }
-                        },
-                        mainExecutor,
-                    )
+                    attachAnalyzer(cameraAnalysis, requested, token)
                     val observer =
                         Observer<CameraState> { state ->
                             if (state.error != null) emitFailure("cameraRuntime", token)
@@ -280,28 +260,18 @@ class ExpoMediaPipePoseView(context: Context, appContext: AppContext) :
         cameraAnalysis: ImageAnalysis,
         requested: PoseCameraOptions,
         token: Int,
-        appliedZoom: Float,
     ) {
-        var acknowledged = false
-        var frameNumber = 0
         var lastTimestamp = -1L
         var failed = false
         val frameTiming = PoseFrameTiming()
         cameraAnalysis.setAnalyzer(worker) { cameraImage ->
             var rotatedPixels: Bitmap? = null
-            var outputMasks = emptyList<MPImage>()
             var inputImage: MPImage? = null
             try {
                 if (generation.get() != token) return@setAnalyzer
                 if (failed) return@setAnalyzer
                 val nowMs = SystemClock.elapsedRealtimeNanos() / 1_000_000.0
                 val processing = appliedProcessingOptions
-                val performance = frameTiming.observeFrame(nowMs)
-                val metricsRequested = processing.metricsEnabled && performance != null
-                if (metricsRequested) {
-                    val event = requireNotNull(performance).event
-                    emit(token) { onPerformanceMetrics(event) }
-                }
                 if (!frameTiming.shouldInfer(nowMs, processing.frameLimit)) return@setAnalyzer
                 val timestamp = nowMs.toLong()
                 if (timestamp <= lastTimestamp) return@setAnalyzer
@@ -310,47 +280,16 @@ class ExpoMediaPipePoseView(context: Context, appContext: AppContext) :
                 val receivedAt = System.currentTimeMillis()
                 val pixels = uprightPixels(cameraImage, requested.facing == "front")
                 rotatedPixels = pixels
-                if (!acknowledged) {
-                    acknowledged = true
-                    val configuration =
-                        mapOf(
-                            "effectiveFacing" to requested.facing,
-                            "effectiveLens" to "wide",
-                            "appliedZoomFactor" to appliedZoom,
-                            "mirrored" to (requested.facing == "front"),
-                            "captureWidth" to pixels.width,
-                            "captureHeight" to pixels.height,
-                        )
-                    emit(token) { onCameraConfigured(configuration) }
-                }
-                frameNumber += 1
                 val image = BitmapImageBuilder(pixels).build()
                 inputImage = image
-                val inferenceStartedAt = SystemClock.elapsedRealtimeNanos()
                 val inference = activeDetector.detectForVideo(image, timestamp)
-                outputMasks = inference.segmentationMasks().orElse(emptyList())
-                val inferenceDurationMs =
-                    (SystemClock.elapsedRealtimeNanos() - inferenceStartedAt) / 1_000_000.0
-                frameTiming.recordInference(inferenceDurationMs)
                 if (!frameTiming.shouldDeliver(nowMs, processing.callbackFps)) return@setAnalyzer
                 val metadata =
                     mapOf(
                         "width" to pixels.width,
                         "height" to pixels.height,
                         "cameraFacing" to requested.facing,
-                        "cameraLens" to "wide",
-                        "cameraMirrored" to (requested.facing == "front"),
-                        "cameraZoomFactor" to appliedZoom,
                         "receivedAtMs" to receivedAt,
-                        "frameNumber" to frameNumber,
-                        "inferenceDurationMs" to inferenceDurationMs,
-                        "poseCount" to inference.landmarks().size,
-                        "luminance" to luminance(pixels),
-                        "thermalState" to thermalState(),
-                        "poseModelDelegate" to requested.poseDelegate,
-                        "poseModelVariant" to requested.modelVariant,
-                        "poseModelSource" to
-                            if (requested.modelPath == null) "bundled" else "local",
                     )
                 val landmarkPayload = PoseLandmarkPayload.make(inference)
                 val frame = landmarkPayload + mapOf("additionalData" to metadata)
@@ -359,9 +298,7 @@ class ExpoMediaPipePoseView(context: Context, appContext: AppContext) :
                 failed = true
                 emitFailure("inferenceRuntime", token)
             } finally {
-                // MPImage owns its Bitmap and recycles it on close, after telemetry has been
-                // sampled.
-                outputMasks.forEach { it.close() }
+                // MPImage owns its Bitmap and recycles it on close.
                 inputImage?.close()
                 recyclePixels(rotatedPixels)
                 cameraImage.close()
@@ -400,37 +337,6 @@ class ExpoMediaPipePoseView(context: Context, appContext: AppContext) :
         if (pixels == null) return
         if (pixels.isRecycled) return
         pixels.recycle()
-    }
-
-    private fun luminance(pixels: Bitmap): Double {
-        var total = 0.0
-        var count = 0
-        for (row in 0 until pixels.height step maxOf(1, pixels.height / 16)) {
-            for (column in 0 until pixels.width step maxOf(1, pixels.width / 16)) {
-                val color = pixels.getPixel(column, row)
-                total +=
-                    0.2126 * ((color shr 16) and 255) +
-                        0.7152 * ((color shr 8) and 255) +
-                        0.0722 * (color and 255)
-                count += 1
-            }
-        }
-        return total / maxOf(1, count) / 255
-    }
-
-    private fun thermalState(): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return "unknown"
-        val power = context.getSystemService(PowerManager::class.java) ?: return "unknown"
-        return when (power.currentThermalStatus) {
-            PowerManager.THERMAL_STATUS_NONE -> "nominal"
-            PowerManager.THERMAL_STATUS_LIGHT,
-            PowerManager.THERMAL_STATUS_MODERATE -> "fair"
-            PowerManager.THERMAL_STATUS_SEVERE -> "serious"
-            PowerManager.THERMAL_STATUS_CRITICAL,
-            PowerManager.THERMAL_STATUS_EMERGENCY,
-            PowerManager.THERMAL_STATUS_SHUTDOWN -> "critical"
-            else -> "unknown"
-        }
     }
 
     private fun emitFailure(code: String, token: Int) {
