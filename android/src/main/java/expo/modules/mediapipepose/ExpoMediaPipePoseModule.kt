@@ -23,9 +23,12 @@ class ExpoMediaPipePoseModule : Module() {
             permissions.askForPermissions(
                 { responses ->
                     val cameraResponse = responses[android.Manifest.permission.CAMERA]
-                    val isGranted = cameraResponse?.status == PermissionsStatus.GRANTED
-                    val permission = if (isGranted) "granted" else "denied"
-                    promise.resolve(permission)
+
+                    if (cameraResponse?.status == PermissionsStatus.GRANTED) {
+                        promise.resolve("granted")
+                    } else {
+                        promise.resolve("denied")
+                    }
                 },
                 android.Manifest.permission.CAMERA,
             )
