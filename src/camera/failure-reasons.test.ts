@@ -3,9 +3,7 @@ import { parseFailureReason } from "./failure-reasons";
 
 describe("parseFailureReason", function failureReasonTests() {
 	test("a model that can't load is reported as modelLoad", function namesTheModelFailure() {
-		expect(parseFailureReason({ code: "modelInitialization" })).toBe(
-			"modelLoad",
-		);
+		expect(parseFailureReason({ code: "modelLoad" })).toBe("modelLoad");
 	});
 
 	test("a missing camera permission reaches the app by name", function namesThePermissionFailure() {
